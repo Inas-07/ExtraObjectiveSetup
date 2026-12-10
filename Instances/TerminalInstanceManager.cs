@@ -47,33 +47,57 @@ namespace ExtraObjectiveSetup.Instances
             return null;
         }
 
-        public override (eDimensionIndex dim, LG_LayerType layer, eLocalZoneIndex zone) GetGlobalZoneIndex(LG_ComputerTerminal instance)
+        public bool TryGetGlobalZoneIndex(LG_ComputerTerminal instance, out (eDimensionIndex dim, LG_LayerType layer, eLocalZoneIndex zone) globalZoneIndex)
         {
-            if(instance.SpawnNode == null)
+            var node = instance?.SpawnNode ?? instance?.ConnectedReactor?.SpawnNode;
+            if (node != null && node.m_dimension != null && node.m_zone != null && node.m_zone.Layer != null)
             {
-                if(instance.ConnectedReactor != null)
-                {
-                    var node = instance.ConnectedReactor.SpawnNode;
-                    return (node.m_dimension.DimensionIndex, node.LayerType, node.m_zone.LocalIndex);
-                }
-                else
-                {
-                    throw new ArgumentException("LG_ComputerTerminal: both SpawnNode and ConnectedReactor are null!");
-                }
+                globalZoneIndex = (node.m_dimension.DimensionIndex, node.m_zone.Layer.m_type, node.m_zone.LocalIndex);
+                return true;
             }
 
-            return (instance.SpawnNode.m_dimension.DimensionIndex, instance.SpawnNode.LayerType, instance.SpawnNode.m_zone.LocalIndex);
+            if (EOSTerminalUtils.TryGetTerminalZone(instance, out var zone) && zone != null && zone.Layer != null)
+            {
+                globalZoneIndex = (zone.DimensionIndex, zone.Layer.m_type, zone.LocalIndex);
+                return true;
+            }
+
+            globalZoneIndex = default;
+            return false;
+        }
+
+        public override (eDimensionIndex dim, LG_LayerType layer, eLocalZoneIndex zone) GetGlobalZoneIndex(LG_ComputerTerminal instance)
+        {
+            if (TryGetGlobalZoneIndex(instance, out var globalZoneIndex))
+            {
+                return globalZoneIndex;
+            }
+
+            throw new ArgumentException("LG_ComputerTerminal: could not resolve SpawnNode, ConnectedReactor.SpawnNode, or containing zone!");
         }
 
         public override uint Register(LG_ComputerTerminal instance)
         {
+            if (instance == null) return INVALID_INSTANCE_INDEX;
+
             if (instance.SpawnNode == null)
             {
-                EOSLogger.Error("Trying to register reactor terminal. Use TerminalInstanceManager.RegisterReactorTerminal instead.");
+                if (instance.ConnectedReactor != null)
+                {
+                    EOSLogger.Error("Trying to register reactor terminal. Use TerminalInstanceManager.RegisterReactorTerminal instead.");
+                    return INVALID_INSTANCE_INDEX;
+                }
+
+                if (EOSTerminalUtils.TryGetTerminalZone(instance, out var zone) && zone != null && zone.Layer != null)
+                {
+                    return Register((zone.DimensionIndex, zone.Layer.m_type, zone.LocalIndex), instance);
+                }
+
+                EOSLogger.Error($"TerminalInstanceManager.Register: cannot resolve SpawnNode or zone for {instance.PublicName}, skipped.");
                 return INVALID_INSTANCE_INDEX;
             }
 
-            else return Register(GetGlobalZoneIndex(instance), instance);
+            return Register(GetGlobalZoneIndex(instance), instance);
         }
 
         /// <summary>
@@ -84,20 +108,36 @@ namespace ExtraObjectiveSetup.Instances
         /// <returns></returns>
         public uint RegisterReactorTerminal(LG_WardenObjective_Reactor reactor)
         {
-            if(reactor.m_terminal == null)
+            if (reactor == null || reactor.m_terminal == null)
             {
                 EOSLogger.Error($"RegisterReactorTerminal: reactor has no terminal");
                 return INVALID_INSTANCE_INDEX;
             }
 
-            uint index = Register((reactor.SpawnNode.m_dimension.DimensionIndex, reactor.SpawnNode.LayerType, reactor.SpawnNode.m_zone.LocalIndex), reactor.m_terminal);
+            var node = reactor.SpawnNode;
+            if (node == null || node.m_dimension == null || node.m_zone == null || node.m_zone.Layer == null)
+            {
+                EOSLogger.Error($"RegisterReactorTerminal: reactor {reactor.PublicName} has no valid SpawnNode");
+                return INVALID_INSTANCE_INDEX;
+            }
+
+            uint index = Register((node.m_dimension.DimensionIndex, node.m_zone.Layer.m_type, node.m_zone.LocalIndex), reactor.m_terminal);
             EOSLogger.Debug($"Registered reactor terminal, {reactor.PublicName} - {reactor.m_terminal.PublicName}, instance index: {index}");
             return index;
         }
 
         public int RegisterWardenUplink(LG_ComputerTerminal terminal)
         {
-            var layer = terminal.SpawnNode.LayerType;
+            if (terminal == null) return -1;
+
+            if (!TryGetGlobalZoneIndex(terminal, out var globalZoneIndex))
+            {
+                EOSLogger.Error($"RegisterWardenUplink: cannot resolve layer for {terminal.PublicName}, skipped.");
+                return -1;
+            }
+
+            LG_LayerType layer = globalZoneIndex.layer;
+
             if (!WardenUplinks.TryGetValue(layer, out var list))
                 WardenUplinks.Add(layer, list = new());
             list.Add(terminal);

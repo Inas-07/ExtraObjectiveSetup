@@ -56,9 +56,16 @@ namespace ExtraObjectiveSetup.Expedition
         {
             termDef = null;
             if (terminal == null || !definitions.TryGetValue(CurrentMainLevelLayout, out var def)) return false;
-            if (terminal.SpawnNode == null && terminal.ConnectedReactor == null) return false;
+            if (!TerminalInstanceManager.Current.TryGetGlobalZoneIndex(terminal, out var globalZoneIndex)) return false;
 
-            var (dim, layer, zone) = TerminalInstanceManager.Current.GetGlobalZoneIndex(terminal);
+            var (dim, layer, zone) = globalZoneIndex;
+            uint instanceIndex = TerminalInstanceManager.Current.GetZoneInstanceIndex(terminal);
+            if (instanceIndex != TerminalInstanceManager.INVALID_INSTANCE_INDEX)
+            {
+                termDef = def.Terminals.Find(t => t.DimensionIndex == dim && t.LayerType == layer && t.LocalIndex == zone && t.InstanceIndex == instanceIndex);
+                if (termDef != null) return true;
+            }
+
             termDef = def.Terminals.Find(t => t.DimensionIndex == dim && t.LayerType == layer && t.LocalIndex == zone);
 
             return termDef != null;

@@ -66,9 +66,10 @@ namespace ExtraObjectiveSetup.Objectives.TerminalUplink
                 return;
             }
 
+            LG_ComputerTerminal receiver = null;
             if (def.SetupAsCorruptedUplink)
             {
-                LG_ComputerTerminal receiver = TerminalInstanceManager.Current.GetInstance(
+                receiver = TerminalInstanceManager.Current.GetInstance(
                     def.CorruptedUplinkReceiver.DimensionIndex,
                     def.CorruptedUplinkReceiver.LayerType,
                     def.CorruptedUplinkReceiver.LocalIndex,
@@ -85,7 +86,48 @@ namespace ExtraObjectiveSetup.Objectives.TerminalUplink
                     EOSLogger.Error("BuildUplink: Don't specify uplink sender and receiver on the same terminal");
                     return;
                 }
+            }
 
+            if (def.ChainedPuzzleToStartUplink != 0)
+            {
+                if (GameDataBlockBase<ChainedPuzzleDataBlock>.GetBlock(def.ChainedPuzzleToStartUplink) == null)
+                {
+                    EOSLogger.Error($"BuildUplink: ChainedPuzzleToStartUplink id {def.ChainedPuzzleToStartUplink} not found in ChainedPuzzleDataBlock, aborting uplink build!");
+                    return;
+                }
+
+                var startArea = uplinkTerminal.SpawnNode?.m_area ?? uplinkTerminal.ConnectedReactor?.SpawnNode?.m_area;
+                if (startArea == null || uplinkTerminal.m_wardenObjectiveSecurityScanAlign == null)
+                {
+                    EOSLogger.Error($"BuildUplink: {uplinkTerminal.PublicName} requires ChainedPuzzleToStartUplink ({def.ChainedPuzzleToStartUplink}) but has no valid SpawnNode area or scan align, aborting uplink build!");
+                    return;
+                }
+            }
+
+            foreach (var roundOverride in def.RoundOverrides)
+            {
+                if (roundOverride.ChainedPuzzleToEndRound == 0u) continue;
+                if (GameDataBlockBase<ChainedPuzzleDataBlock>.GetBlock(roundOverride.ChainedPuzzleToEndRound) == null)
+                {
+                    EOSLogger.Error($"BuildUplink: ChainedPuzzleToEndRound id {roundOverride.ChainedPuzzleToEndRound} not found in ChainedPuzzleDataBlock, aborting uplink build!");
+                    return;
+                }
+
+                LG_ComputerTerminal target = roundOverride.BuildChainedPuzzleOn == UplinkTerminal.RECEIVER
+                    && def.SetupAsCorruptedUplink
+                    && receiver != null
+                    ? receiver
+                    : uplinkTerminal;
+                var roundAreaCheck = target.SpawnNode?.m_area ?? target.ConnectedReactor?.SpawnNode?.m_area;
+                if (roundAreaCheck == null || target.m_wardenObjectiveSecurityScanAlign == null)
+                {
+                    EOSLogger.Error($"BuildUplink: {target.PublicName} requires ChainedPuzzleToEndRound ({roundOverride.ChainedPuzzleToEndRound}) but has no valid SpawnNode area or scan align, aborting uplink build!");
+                    return;
+                }
+            }
+
+            if (receiver != null)
+            {
                 uplinkTerminal.CorruptedUplinkReceiver = receiver;
                 receiver.CorruptedUplinkReceiver = uplinkTerminal; // need to set on both side
             }
@@ -147,44 +189,53 @@ namespace ExtraObjectiveSetup.Objectives.TerminalUplink
                 }
                 else
                 {
-                    uplinkTerminal.m_chainPuzzleForWardenObjective = ChainedPuzzleManager.CreatePuzzleInstance(
-                        block,
-                        uplinkTerminal.SpawnNode.m_area,
-                        uplinkTerminal.m_wardenObjectiveSecurityScanAlign.position,
-                        uplinkTerminal.m_wardenObjectiveSecurityScanAlign);
-
-                    if(def.SetupAsCorruptedUplink)
+                    var sourceArea = uplinkTerminal.SpawnNode?.m_area ?? uplinkTerminal.ConnectedReactor?.SpawnNode?.m_area;
+                    if (sourceArea == null || uplinkTerminal.m_wardenObjectiveSecurityScanAlign == null)
                     {
-                        uplinkTerminal.m_chainPuzzleForWardenObjective.Add_OnStateChange((oldState, newState, isRecall) =>
-                        {
-                            if (oldState.status == newState.status) return;
-                            switch (newState.status)
-                            {
-                                case eChainedPuzzleStatus.Solved:
-                                    if (!isRecall)
-                                    {
-                                        uplinkTerminal.CorruptedUplinkReceiver.m_command.StartTerminalUplinkSequence(string.Empty, true);
-                                        ChangeState(uplinkTerminal, new() { Status = UplinkStatus.InProgress, CurrentRoundIndex = 0 });
-                                    }
-                                    break;
-                            }
-                        });
+                        EOSLogger.Error($"BuildTerminalUplink: {uplinkTerminal.PublicName} has no valid SpawnNode area or scan align, skipping start chained puzzle.");
+                        uplinkTerminal.m_chainPuzzleForWardenObjective = null;
                     }
                     else
                     {
-                        uplinkTerminal.m_chainPuzzleForWardenObjective.Add_OnStateChange((oldState, newState, isRecall) =>
+                        uplinkTerminal.m_chainPuzzleForWardenObjective = ChainedPuzzleManager.CreatePuzzleInstance(
+                            block,
+                            sourceArea,
+                            uplinkTerminal.m_wardenObjectiveSecurityScanAlign.position,
+                            uplinkTerminal.m_wardenObjectiveSecurityScanAlign);
+
+                        if(def.SetupAsCorruptedUplink)
                         {
-                            if (oldState.status == newState.status) return;
-                            switch (newState.status)
+                            uplinkTerminal.m_chainPuzzleForWardenObjective.Add_OnStateChange((oldState, newState, isRecall) =>
                             {
-                                case eChainedPuzzleStatus.Solved:
-                                    if (!isRecall)
-                                    {
-                                        uplinkTerminal.m_command.StartTerminalUplinkSequence(uplinkTerminal.UplinkPuzzle.TerminalUplinkIP);
-                                    }
-                                    break;
-                            }
-                        });
+                                if (oldState.status == newState.status) return;
+                                switch (newState.status)
+                                {
+                                    case eChainedPuzzleStatus.Solved:
+                                        if (!isRecall)
+                                        {
+                                            uplinkTerminal.CorruptedUplinkReceiver.m_command.StartTerminalUplinkSequence(string.Empty, true);
+                                            ChangeState(uplinkTerminal, new() { Status = UplinkStatus.InProgress, CurrentRoundIndex = 0 });
+                                        }
+                                        break;
+                                }
+                            });
+                        }
+                        else
+                        {
+                            uplinkTerminal.m_chainPuzzleForWardenObjective.Add_OnStateChange((oldState, newState, isRecall) =>
+                            {
+                                if (oldState.status == newState.status) return;
+                                switch (newState.status)
+                                {
+                                    case eChainedPuzzleStatus.Solved:
+                                        if (!isRecall)
+                                        {
+                                            uplinkTerminal.m_command.StartTerminalUplinkSequence(uplinkTerminal.UplinkPuzzle.TerminalUplinkIP);
+                                        }
+                                        break;
+                                }
+                            });
+                        }
                     }
                 }
             }
@@ -215,9 +266,16 @@ namespace ExtraObjectiveSetup.Objectives.TerminalUplink
                             default: EOSLogger.Error($"Unimplemented enum UplinkTerminal type {roundOverride.BuildChainedPuzzleOn}"); continue;
                         }
 
+                        var roundArea = t.SpawnNode?.m_area ?? t.ConnectedReactor?.SpawnNode?.m_area;
+                        if (roundArea == null || t.m_wardenObjectiveSecurityScanAlign == null)
+                        {
+                            EOSLogger.Error($"ChainedPuzzleToEndRound: {t.PublicName} has no valid SpawnNode area or scan align, skipping round chained puzzle.");
+                            continue;
+                        }
+
                         roundOverride.ChainedPuzzleToEndRoundInstance = ChainedPuzzleManager.CreatePuzzleInstance(
                             block,
-                            t.SpawnNode.m_area,
+                            roundArea,
                             t.m_wardenObjectiveSecurityScanAlign.position,
                             t.m_wardenObjectiveSecurityScanAlign);
 

@@ -34,6 +34,13 @@ namespace ExtraObjectiveSetup.Tweaks.TerminalTweak
                 if (_step >= _order.Length) _step = 0; 
                 return _values[_order[_step]];
             }
+
+            public string GetDeterministic(int seed)
+            {
+                if (_order.Length == 0) return string.Empty;
+                int index = new System.Random(seed).Next(0, _order.Length);
+                return _values[_order[index]];
+            }
         }
 
         public const string AUTOGEN_GUID = "000-the_tavern-AutogenRundown";
@@ -95,6 +102,15 @@ namespace ExtraObjectiveSetup.Tweaks.TerminalTweak
             if (_hasPluginConflict || !_codeWords.TryGetValue(wordLength, out var stepArr))
                 return SerialGenerator.GetCodeWord();
             return stepArr.Next();
+        }
+
+        internal static string GetDeterministicCodeWord(CodeWordLength wordLength, int seed)
+        {
+            if (!_hasPluginConflict && _codeWords.TryGetValue(wordLength, out var stepArr))
+                return stepArr.GetDeterministic(seed);
+
+            LG_TerminalPasswordLinkerJob.GeneratePassword(1, unchecked((uint)seed), out string vanillaCodeWord, out _);
+            return !string.IsNullOrEmpty(vanillaCodeWord) ? vanillaCodeWord : SerialGenerator.GetCodeWord();
         }
 
         public static string GetCodeWordPrefix(bool useHardPrefixes, bool hyphenate = false)

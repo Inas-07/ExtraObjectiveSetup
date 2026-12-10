@@ -46,9 +46,9 @@ namespace ExtraObjectiveSetup.Utils
                             transform = terminal.ConnectedReactor?.m_chainedPuzzleAlign ?? null;
                         }
 
-                        if (sourceArea == null)
+                        if (sourceArea == null || transform == null)
                         {
-                            EOSLogger.Error($"Terminal Source Area is not found! Cannot create chained puzzle for command {cmd.Command}!");
+                            EOSLogger.Error($"Terminal Source Area or align transform is not found! Cannot create chained puzzle for command {cmd.Command}!");
                             continue;
                         }
 

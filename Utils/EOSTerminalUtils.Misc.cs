@@ -20,13 +20,13 @@ namespace ExtraObjectiveSetup.Utils
         /// </returns>
         public static List<LG_ComputerTerminal> FindTerminal(eDimensionIndex dimensionIndex, LG_LayerType layerType, eLocalZoneIndex localIndex, Predicate<LG_ComputerTerminal> predicate) 
         {
-            if (!Builder.CurrentFloor.TryGetZoneByLocalIndex(dimensionIndex, layerType, localIndex, out var zone) || zone == null)
+            if (Builder.CurrentFloor == null || !Builder.CurrentFloor.TryGetZoneByLocalIndex(dimensionIndex, layerType, localIndex, out var zone) || zone == null)
             {
                 EOSLogger.Error($"SelectTerminal: Could NOT find zone {(dimensionIndex, layerType, localIndex)}");
                 return null;
             }
 
-            if (zone.TerminalsSpawnedInZone.Count <= 0)
+            if (zone.TerminalsSpawnedInZone == null || zone.TerminalsSpawnedInZone.Count <= 0)
             {
                 EOSLogger.Error($"SelectTerminal: Could not find any terminals in zone {(dimensionIndex, layerType, localIndex)}");
                 return null;
@@ -82,10 +82,16 @@ namespace ExtraObjectiveSetup.Utils
             if (terminal.ConnectedReactor != null) return EMPTY; // reactor terminal
 
             // CRITICAL: The order of spawned terminals is the same to the order of terminalplacementdatas in the datablock!
-            var terminalsInZone = terminal.SpawnNode.m_zone.TerminalsSpawnedInZone;
+            if (!TryGetTerminalZone(terminal, out var zone) || zone == null || zone.TerminalsSpawnedInZone == null)
+            {
+                EOSLogger.Error($"GetCommandEvents: Cannot find zone for {terminal.ItemKey}.");
+                return EMPTY;
+            }
+
+            var terminalsInZone = zone.TerminalsSpawnedInZone;
             int index = terminalsInZone.IndexOf(terminal);
 
-            ExpeditionZoneData zoneData = terminal.SpawnNode?.m_zone.m_settings.m_zoneData ?? null;
+            ExpeditionZoneData zoneData = zone.m_settings?.m_zoneData ?? null;
 
             if (zoneData == null)
             {
