@@ -65,21 +65,5 @@ namespace ExtraObjectiveSetup.Patches.PowerGenerator
 
             EOSLogger.Debug($"LG_PowerGenerator_Core: overriden, instance {zoneInstanceIndex} in {globalZoneIndex}");
         }
-
-        [HarmonyPostfix]
-        [HarmonyPatch(typeof(LG_PowerGenerator_Core), nameof(LG_PowerGenerator_Core.SyncStatusChanged))]
-        private static void Post_SyncStatusChanged(LG_PowerGenerator_Core __instance, pPowerGeneratorState state, bool isDropinState)
-        {
-            var zoneInstanceIndex = PowerGeneratorInstanceManager.Current.GetZoneInstanceIndex(__instance);
-            var globalZoneIndex = PowerGeneratorInstanceManager.Current.GetGlobalZoneIndex(__instance);
-            var def = IndividualGeneratorObjectiveManager.Current.GetDefinition(globalZoneIndex, zoneInstanceIndex);
-
-            if (def == null || def.EventsOnInsertCell == null || state.status != ePowerGeneratorStatus.Powered || isDropinState) return;
-
-            if (def.EventsOnInsertCell.Count > 0)
-            {
-                def.EventsOnInsertCell.ForEach(e => WardenObjectiveManager.CheckAndExecuteEventsOnTrigger(e, eWardenObjectiveEventTrigger.None, true));
-            }
-        }
     }
 }

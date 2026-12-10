@@ -25,6 +25,12 @@ namespace ExtraObjectiveSetup.Patches.PowerGenerator
             var def = GeneratorClusterObjectiveManager.Current.GetDefinition(globalZoneIndex, zoneInstanceIndex);
             if (def == null) return;
 
+            if (__instance.m_generators != null && __instance.m_generators.Length > 0)
+            {
+                EOSLogger.Error($"Found built vanilla LG_PowerGeneratorCluster in {globalZoneIndex}, skipping custom setup to avoid overwriting existing generators.");
+                return;
+            }
+
             //if (WardenObjectiveManager.Current.m_activeWardenObjectives[__instance.SpawnNode.LayerType].Type == eWardenObjectiveType.CentralGeneratorCluster)
             //{
             //    EOSLogger.Error("Found built Warden Objective LG_PowerGeneratorCluster but there's also a config for it! Won't apply this config");

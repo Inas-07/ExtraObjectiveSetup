@@ -54,6 +54,11 @@ namespace ExtraObjectiveSetup.Patches.HSUActivator
                 {
                     __instance.StopCoroutine(__instance.m_triggerExtractSequenceRoutine);
                 }
+
+                if (SNet.IsMaster && def.ChainedPuzzleOnActivation == 0 && def.TakeOutItemAfterActivation)
+                {
+                    __instance.m_triggerExtractSequenceRoutine = __instance.StartCoroutine(__instance.TriggerRemoveSequence());
+                }
             });
 
             __instance.m_sequencerExtractItem.OnSequenceDone = new Action(() =>

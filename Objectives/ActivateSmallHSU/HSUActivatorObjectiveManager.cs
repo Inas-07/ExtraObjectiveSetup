@@ -39,6 +39,12 @@ namespace ExtraObjectiveSetup.Objectives.ActivateSmallHSU
                 return;
             }
 
+            if (instance.m_isWardenObjective)
+            {
+                EOSLogger.Error($"BuildHSUActivatorChainedPuzzle: HSUActivator {(def.DimensionIndex, def.LayerType, def.LocalIndex, def.InstanceIndex)} is a vanilla warden objective, skipped.");
+                return;
+            }
+
             if (def.RequireItemAfterActivationInExitScan == true)
             {
                 instance.m_sequencerExtractionDone.OnSequenceDone += new Action(() => {
@@ -102,13 +108,6 @@ namespace ExtraObjectiveSetup.Objectives.ActivateSmallHSU
                     });
 
                     EOSLogger.Debug($"HSUActivator: ChainedPuzzleOnActivation ID: {def.ChainedPuzzleOnActivation} specified and created");
-                }
-            }
-            else
-            {
-                if (def.TakeOutItemAfterActivation)
-                {
-                    instance.m_triggerExtractSequenceRoutine = instance.StartCoroutine(instance.TriggerRemoveSequence());
                 }
             }
         }

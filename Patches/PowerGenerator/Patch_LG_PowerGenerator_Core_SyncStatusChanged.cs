@@ -1,4 +1,4 @@
-﻿using HarmonyLib;
+using HarmonyLib;
 using LevelGeneration;
 using ExtraObjectiveSetup.Utils;
 using GameData;
@@ -96,7 +96,7 @@ namespace ExtraObjectiveSetup.Patches.PowerGenerator
             // =============== individual generator group ===================
             // ==================== ==================== ====================
             var igGroupDef = ExpeditionIGGroupManager.Current.FindGroupDefOf(__instance);
-            if (igGroupDef != null)
+            if (igGroupDef != null && status == ePowerGeneratorStatus.Powered)
             {
                 int poweredGeneratorCount = 0;
                 foreach (var g in igGroupDef.GeneratorInstances)

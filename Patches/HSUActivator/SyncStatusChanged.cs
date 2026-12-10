@@ -59,8 +59,13 @@ namespace ExtraObjectiveSetup.Patches.HSUActivator
                         var activationScan = def.ChainedPuzzleOnActivationInstance;
                         if (SNet.IsMaster && activationScan != null)
                         {
-                            def.ChainedPuzzleOnActivationInstance.AttemptInteract(ChainedPuzzles.eChainedPuzzleInteraction.Activate);
+                            activationScan.AttemptInteract(ChainedPuzzles.eChainedPuzzleInteraction.Activate);
                         }
+                    }
+                    else if (SNet.IsMaster && def.ChainedPuzzleOnActivation == 0 && def.TakeOutItemAfterActivation)
+                    {
+                        // Resume no-scan extraction when recalling directly into Inserting without replaying activation events.
+                        __instance.m_triggerExtractSequenceRoutine = __instance.StartCoroutine(__instance.TriggerRemoveSequence());
                     }
 
                     __instance.m_sequencerExtractItem.StopSequence();
