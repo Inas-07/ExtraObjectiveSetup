@@ -17,16 +17,22 @@ namespace ExtraObjectiveSetup.Patches.Uplink
 
             // `terminal` is either sender or receiver 
 
-            var globalIndex = TerminalInstanceManager.Current.GetGlobalZoneIndex(terminal);
-            var instanceIndex = TerminalInstanceManager.Current.GetZoneInstanceIndex(terminal);
+            if (!TerminalInstanceManager.Current.TryGetRegisteredKey(terminal, out var globalIndex, out var instanceIndex))
+            {
+                globalIndex = TerminalInstanceManager.Current.GetGlobalZoneIndex(terminal);
+                instanceIndex = TerminalInstanceManager.Current.GetZoneInstanceIndex(terminal);
+            }
             var uplinkConfig = UplinkObjectiveManager.Current.GetDefinition(globalIndex, instanceIndex);
             if (uplinkConfig == null)
             {
                 if (terminal.CorruptedUplinkReceiver != null)
                 {
                     var receiver = terminal.CorruptedUplinkReceiver;
-                    globalIndex = TerminalInstanceManager.Current.GetGlobalZoneIndex(receiver);
-                    instanceIndex = TerminalInstanceManager.Current.GetZoneInstanceIndex(receiver);
+                    if (!TerminalInstanceManager.Current.TryGetRegisteredKey(receiver, out globalIndex, out instanceIndex))
+                    {
+                        globalIndex = TerminalInstanceManager.Current.GetGlobalZoneIndex(receiver);
+                        instanceIndex = TerminalInstanceManager.Current.GetZoneInstanceIndex(receiver);
+                    }
                     uplinkConfig = UplinkObjectiveManager.Current.GetDefinition(globalIndex, instanceIndex);
 
                     if (uplinkConfig == null || uplinkConfig.DisplayUplinkWarning) return true;

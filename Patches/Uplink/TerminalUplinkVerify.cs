@@ -6,7 +6,9 @@ using ChainedPuzzles;
 using ExtraObjectiveSetup.Objectives.TerminalUplink;
 using ExtraObjectiveSetup.Instances;
 using ExtraObjectiveSetup.Utils;
+using GTFO.API;
 using SNetwork;
+using System;
 using System.Collections.Generic;
 
 namespace ExtraObjectiveSetup.Patches.Uplink
@@ -14,6 +16,13 @@ namespace ExtraObjectiveSetup.Patches.Uplink
     [HarmonyPatch]
     internal static class TerminalUplinkVerify
     {
+        private static readonly HashSet<IntPtr> boundRoundEndPuzzles = new();
+
+        static TerminalUplinkVerify()
+        {
+            LevelAPI.OnBuildStart += boundRoundEndPuzzles.Clear;
+            LevelAPI.OnLevelCleanup += boundRoundEndPuzzles.Clear;
+        }
         [HarmonyPrefix]
         [HarmonyPatch(typeof(LG_ComputerTerminalCommandInterpreter), nameof(LG_ComputerTerminalCommandInterpreter.TerminalUplinkVerify))]
         private static bool Pre_LG_ComputerTerminalCommandInterpreter_TerminalUplinkVerify(LG_ComputerTerminalCommandInterpreter __instance, string param1, string param2, ref bool __result, out List<WardenObjectiveEventData> __state)
@@ -37,9 +46,13 @@ namespace ExtraObjectiveSetup.Patches.Uplink
                                                                         // corr log is sent in TerminalUplinkPuzzle.
             var uplinkPuzzle = __instance.m_terminal.UplinkPuzzle;
 
-            var globalIndex = TerminalInstanceManager.Current.GetGlobalZoneIndex(__instance.m_terminal);
-            var instanceIndex = TerminalInstanceManager.Current.GetZoneInstanceIndex(__instance.m_terminal);
+            if (!TerminalInstanceManager.Current.TryGetRegisteredKey(__instance.m_terminal, out var globalIndex, out var instanceIndex))
+            {
+                globalIndex = TerminalInstanceManager.Current.GetGlobalZoneIndex(__instance.m_terminal);
+                instanceIndex = TerminalInstanceManager.Current.GetZoneInstanceIndex(__instance.m_terminal);
+            }
             var uplinkConfig = UplinkObjectiveManager.Current.GetDefinition(globalIndex, instanceIndex);
+            if (uplinkConfig == null) return true;
 
             int CurrentRoundIndex = uplinkPuzzle.m_roundIndex;
             int i = uplinkConfig.RoundOverrides.FindIndex(o => o.RoundIndex == CurrentRoundIndex);
@@ -63,6 +76,10 @@ namespace ExtraObjectiveSetup.Patches.Uplink
                     if (uplinkPuzzle.TryGoToNextRound()) // Goto next round
                     {
                         int newRoundIndex = uplinkPuzzle.m_roundIndex;
+                        // Persist the advanced round index immediately so a checkpoint taken during
+                        // the round-end scan or output queue restores the new round instead of rolling back.
+                        UplinkObjectiveManager.Current.ChangeState(__instance.m_terminal, new() { Status = UplinkStatus.InProgress, CurrentRoundIndex = newRoundIndex });
+
                         int j = uplinkConfig.RoundOverrides.FindIndex(o => o.RoundIndex == newRoundIndex);
                         UplinkRound newRoundOverride = j != -1 ? uplinkConfig.RoundOverrides[j] : null;
 
@@ -76,19 +93,22 @@ namespace ExtraObjectiveSetup.Patches.Uplink
                                 __instance.AddOutput(TerminalLineType.ProgressWait, Text.Get(block.persistentID));
                             }
 
-                            roundOverride.ChainedPuzzleToEndRoundInstance.OnPuzzleSolved += new System.Action(() =>
+                            if (boundRoundEndPuzzles.Add(roundOverride.ChainedPuzzleToEndRoundInstance.Pointer))
                             {
-                                __instance.AddOutput(TerminalLineType.ProgressWait, Text.Get(27959760), timeToCompleteVerify); // "Building uplink verification signature"
-                                __instance.AddOutput("");
-                                __instance.AddOutput(string.Format(Text.Get(4269617288), uplinkPuzzle.CurrentProgress, uplinkPuzzle.CurrentRound.CorrectPrefix));
-                                __instance.OnEndOfQueue = new System.Action(() =>
+                                roundOverride.ChainedPuzzleToEndRoundInstance.OnPuzzleSolved += new System.Action(() =>
                                 {
-                                    EOSLogger.Log("UPLINK VERIFICATION GO TO NEXT ROUND!");
-                                    uplinkPuzzle.CurrentRound.ShowGui = true;
-                                    newRoundOverride?.EventsOnRound.ForEach(e => WardenObjectiveManager.CheckAndExecuteEventsOnTrigger(e, eWardenObjectiveEventTrigger.OnStart, false));
-                                    UplinkObjectiveManager.Current.ChangeState(__instance.m_terminal, new() { Status = UplinkStatus.InProgress, CurrentRoundIndex = uplinkPuzzle.m_roundIndex });
+                                    __instance.AddOutput(TerminalLineType.ProgressWait, Text.Get(27959760), timeToCompleteVerify); // "Building uplink verification signature"
+                                    __instance.AddOutput("");
+                                    __instance.AddOutput(string.Format(Text.Get(4269617288), uplinkPuzzle.CurrentProgress, uplinkPuzzle.CurrentRound.CorrectPrefix));
+                                    __instance.OnEndOfQueue = new System.Action(() =>
+                                    {
+                                        EOSLogger.Log("UPLINK VERIFICATION GO TO NEXT ROUND!");
+                                        uplinkPuzzle.CurrentRound.ShowGui = true;
+                                        newRoundOverride?.EventsOnRound.ForEach(e => WardenObjectiveManager.CheckAndExecuteEventsOnTrigger(e, eWardenObjectiveEventTrigger.OnStart, false));
+                                        UplinkObjectiveManager.Current.ChangeState(__instance.m_terminal, new() { Status = UplinkStatus.InProgress, CurrentRoundIndex = uplinkPuzzle.m_roundIndex });
+                                    });
                                 });
-                            });
+                            }
 
                             if (SNet.IsMaster)
                             {
@@ -121,22 +141,25 @@ namespace ExtraObjectiveSetup.Patches.Uplink
 
                             if (roundOverride != null && roundOverride.ChainedPuzzleToEndRoundInstance != null)
                             {
-                                roundOverride.ChainedPuzzleToEndRoundInstance.OnPuzzleSolved += new System.Action(() =>
+                                if (boundRoundEndPuzzles.Add(roundOverride.ChainedPuzzleToEndRoundInstance.Pointer))
                                 {
-                                    __instance.AddOutput(TerminalLineType.Normal, string.Format(Text.Get(3928683780), uplinkPuzzle.TerminalUplinkIP), 2f); // establish succeed
-                                    __instance.AddOutput("");
-
-                                    __instance.OnEndOfQueue = new System.Action(() =>
+                                    roundOverride.ChainedPuzzleToEndRoundInstance.OnPuzzleSolved += new System.Action(() =>
                                     {
-                                        EOSLogger.Error("UPLINK VERIFICATION SEQUENCE DONE!");
-                                        LG_ComputerTerminalManager.OngoingUplinkConnectionTerminalId = 0U;
-                                        uplinkPuzzle.Solved = true;
+                                        __instance.AddOutput(TerminalLineType.Normal, string.Format(Text.Get(3928683780), uplinkPuzzle.TerminalUplinkIP), 2f); // establish succeed
+                                        __instance.AddOutput("");
 
-                                        // Tested, it's save to do this
-                                        uplinkPuzzle.OnPuzzleSolved?.Invoke();
-                                        UplinkObjectiveManager.Current.ChangeState(__instance.m_terminal, new() { Status = UplinkStatus.Finished, CurrentRoundIndex = uplinkPuzzle.m_roundIndex });
+                                        __instance.OnEndOfQueue = new System.Action(() =>
+                                        {
+                                            EOSLogger.Error("UPLINK VERIFICATION SEQUENCE DONE!");
+                                            LG_ComputerTerminalManager.OngoingUplinkConnectionTerminalId = 0U;
+                                            uplinkPuzzle.Solved = true;
+
+                                            // Tested, it's save to do this
+                                            uplinkPuzzle.OnPuzzleSolved?.Invoke();
+                                            UplinkObjectiveManager.Current.ChangeState(__instance.m_terminal, new() { Status = UplinkStatus.Finished, CurrentRoundIndex = uplinkPuzzle.m_roundIndex });
+                                        });
                                     });
-                                });
+                                }
 
                                 if (SNet.IsMaster)
                                 {

@@ -31,19 +31,18 @@ namespace ExtraObjectiveSetup.Patches.Uplink
 
             if (sender.m_isWardenObjective) return true; // vanilla uplink
 
-            // TODO: config is unused here, prolly add more stuff
-            var globalIndex = TerminalInstanceManager.Current.GetGlobalZoneIndex(sender);
-            var instanceIndex = TerminalInstanceManager.Current.GetZoneInstanceIndex(sender);
+            if (!TerminalInstanceManager.Current.TryGetRegisteredKey(sender, out var globalIndex, out var instanceIndex))
+            {
+                globalIndex = TerminalInstanceManager.Current.GetGlobalZoneIndex(sender);
+                instanceIndex = TerminalInstanceManager.Current.GetZoneInstanceIndex(sender);
+            }
             var uplinkConfig = UplinkObjectiveManager.Current.GetDefinition(globalIndex, instanceIndex);
+            if (uplinkConfig == null) return true;
 
             receiver.m_command.AddOutput(TerminalLineType.Normal, string.Format(Text.Get(2816126705), sender.PublicName));
             // vanilla code in this part is totally brain-dead
             if (sender.ChainedPuzzleForWardenObjective != null)
             {
-                sender.ChainedPuzzleForWardenObjective.OnPuzzleSolved += new System.Action(() => {
-                    receiver.m_command.StartTerminalUplinkSequence(string.Empty, true);
-                    UplinkObjectiveManager.Current.ChangeState(sender, new() { Status = UplinkStatus.InProgress, CurrentRoundIndex = 0 });
-                });
                 sender.m_command.AddOutput("");
                 sender.m_command.AddOutput(Text.Get(3268596368));
                 sender.m_command.AddOutput(Text.Get(2277987284));

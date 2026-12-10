@@ -10,6 +10,7 @@ namespace ExtraObjectiveSetup.BaseClasses
     {
         protected Dictionary<(eDimensionIndex, LG_LayerType, eLocalZoneIndex), Dictionary<System.IntPtr, uint>> instances2Index = new();
         protected Dictionary<(eDimensionIndex, LG_LayerType, eLocalZoneIndex), List<T>> index2Instance = new();
+        private readonly Dictionary<System.IntPtr, ((eDimensionIndex dim, LG_LayerType layer, eLocalZoneIndex zone) globalZoneIndex, uint instanceIndex)> pointer2Key = new();
 
         public const uint INVALID_INSTANCE_INDEX = uint.MaxValue;
 
@@ -38,7 +39,7 @@ namespace ExtraObjectiveSetup.BaseClasses
                 instanceIndexInZone = index2Instance[globalZoneIndex];
             }
 
-            if (instancesInZone.ContainsKey(instance.Pointer))
+            if (pointer2Key.ContainsKey(instance.Pointer) || instancesInZone.ContainsKey(instance.Pointer))
             {
                 EOSLogger.Error($"InstanceManager<{typeof(T)}>: trying to register duplicate instance! Skipped....");
                 return INVALID_INSTANCE_INDEX;
@@ -48,6 +49,7 @@ namespace ExtraObjectiveSetup.BaseClasses
 
             instancesInZone[instance.Pointer] = instanceIndex;
             instanceIndexInZone.Add(instance);
+            pointer2Key[instance.Pointer] = (globalZoneIndex, instanceIndex);
 
             return instanceIndex;
         }
@@ -60,14 +62,33 @@ namespace ExtraObjectiveSetup.BaseClasses
         /// <returns>The zone instance index, or INVALID_INSTANCE_INDEX if instance is null.</returns>
         public virtual uint Register(T instance) => Register(GetGlobalZoneIndex(instance), instance);
 
+        public bool TryGetRegisteredKey(T instance, out (eDimensionIndex dim, LG_LayerType layer, eLocalZoneIndex zone) globalZoneIndex, out uint instanceIndex)
+        {
+            if (instance != null && pointer2Key.TryGetValue(instance.Pointer, out var entry))
+            {
+                globalZoneIndex = entry.globalZoneIndex;
+                instanceIndex = entry.instanceIndex;
+                return true;
+            }
+
+            globalZoneIndex = default;
+            instanceIndex = INVALID_INSTANCE_INDEX;
+            return false;
+        }
+
         /// <summary>
         /// Return the zone instance index for this 'instance'. 
-        /// The zone will be located via global zone index of the instance.
+        /// Prefers the stable registration key so SpawnNode reassignment cannot break lookups.
         /// </summary>
-        /// <param name="instance"></param>
-        /// <returns></returns>
         public uint GetZoneInstanceIndex(T instance)
         {
+            if (instance == null) return INVALID_INSTANCE_INDEX;
+
+            if (pointer2Key.TryGetValue(instance.Pointer, out var entry))
+            {
+                return entry.instanceIndex;
+            }
+
             var globalZoneIndex = GetGlobalZoneIndex(instance);
 
             if (!instances2Index.ContainsKey(globalZoneIndex)) return INVALID_INSTANCE_INDEX;
@@ -99,10 +120,7 @@ namespace ExtraObjectiveSetup.BaseClasses
 
         public bool IsRegistered(T instance)
         {
-            var globalZoneIndex = GetGlobalZoneIndex(instance);
-            if (!instances2Index.ContainsKey(globalZoneIndex)) return false;
-
-            return instances2Index[globalZoneIndex].ContainsKey(instance.Pointer);
+            return instance != null && pointer2Key.ContainsKey(instance.Pointer);
         }
 
         public IEnumerable<(eDimensionIndex dim, LG_LayerType layer, eLocalZoneIndex zone)> RegisteredZones() => index2Instance.Keys;
@@ -115,6 +133,7 @@ namespace ExtraObjectiveSetup.BaseClasses
         {
             index2Instance.Clear();
             instances2Index.Clear();
+            pointer2Key.Clear();
         }
 
         public virtual void Init() { }

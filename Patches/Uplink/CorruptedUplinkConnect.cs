@@ -34,25 +34,28 @@ namespace ExtraObjectiveSetup.Patches.Uplink
                 return false;
             }
 
-            LG_ComputerTerminalManager.OngoingUplinkConnectionTerminalId = sender.SyncID;
-
-            var globalIndex = TerminalInstanceManager.Current.GetGlobalZoneIndex(sender);
-            var instanceIndex = TerminalInstanceManager.Current.GetZoneInstanceIndex(sender);
+            if (!TerminalInstanceManager.Current.TryGetRegisteredKey(sender, out var globalIndex, out var instanceIndex))
+            {
+                globalIndex = TerminalInstanceManager.Current.GetGlobalZoneIndex(sender);
+                instanceIndex = TerminalInstanceManager.Current.GetZoneInstanceIndex(sender);
+            }
             var uplinkConfig = UplinkObjectiveManager.Current.GetDefinition(globalIndex, instanceIndex);
+            if (uplinkConfig == null) return true;
 
             if (uplinkConfig.UseUplinkAddress)
             {
-                param1 = param1.ToUpper();
+                param1 = (param1 ?? string.Empty).ToUpperInvariant();
                 EOSLogger.Debug($"TerminalCorruptedUplinkConnect, param1: {param1}, TerminalUplink: {sender.UplinkPuzzle.ToString()}");
             }
             else
             {
-                param1 = sender.UplinkPuzzle.TerminalUplinkIP.ToUpper();
+                param1 = sender.UplinkPuzzle.TerminalUplinkIP.ToUpperInvariant();
                 EOSLogger.Debug($"TerminalCorruptedUplinkConnect, not using uplink address, TerminalUplink: {sender.UplinkPuzzle.ToString()}");
             }
 
-            if (!uplinkConfig.UseUplinkAddress || param1 == sender.UplinkPuzzle.TerminalUplinkIP)
+            if (!uplinkConfig.UseUplinkAddress || string.Equals(param1, sender.UplinkPuzzle.TerminalUplinkIP, System.StringComparison.OrdinalIgnoreCase))
             {
+                LG_ComputerTerminalManager.OngoingUplinkConnectionTerminalId = sender.SyncID;
                 if (receiver.m_command.HasRegisteredCommand(TERM_Command.TerminalUplinkConfirm))
                 {
                     sender.m_command.AddUplinkCorruptedOutput();

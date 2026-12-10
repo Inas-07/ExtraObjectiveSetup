@@ -24,9 +24,13 @@ namespace ExtraObjectiveSetup.Patches.Uplink
                 var uplinkTerminal = __instance.m_terminal;
                 if (uplinkTerminal.m_isWardenObjective) return true;
 
-                var globalIndex = TerminalInstanceManager.Current.GetGlobalZoneIndex(uplinkTerminal);
-                var instanceIndex = TerminalInstanceManager.Current.GetZoneInstanceIndex(uplinkTerminal);
+                if (!TerminalInstanceManager.Current.TryGetRegisteredKey(uplinkTerminal, out var globalIndex, out var instanceIndex))
+                {
+                    globalIndex = TerminalInstanceManager.Current.GetGlobalZoneIndex(uplinkTerminal);
+                    instanceIndex = TerminalInstanceManager.Current.GetZoneInstanceIndex(uplinkTerminal);
+                }
                 var uplinkConfig = UplinkObjectiveManager.Current.GetDefinition(globalIndex, instanceIndex);
+                if (uplinkConfig == null) return true;
 
                 uplinkTerminal.m_command.AddOutput(TerminalLineType.ProgressWait, string.Format(Text.Get(2583360288), uplinkIp), 3f);
                 __instance.TerminalUplinkSequenceOutputs(uplinkTerminal, false);
@@ -37,6 +41,7 @@ namespace ExtraObjectiveSetup.Patches.Uplink
                     uplinkTerminal.UplinkPuzzle.Connected = true;
                     uplinkTerminal.UplinkPuzzle.CurrentRound.ShowGui = true;
                     uplinkTerminal.UplinkPuzzle.OnStartSequence();
+                    UplinkObjectiveManager.Current.ChangeState(uplinkTerminal, new() { Status = UplinkStatus.InProgress, CurrentRoundIndex = uplinkTerminal.UplinkPuzzle.m_roundIndex });
                     uplinkConfig.EventsOnCommence.ForEach(e => WardenObjectiveManager.CheckAndExecuteEventsOnTrigger(e, eWardenObjectiveEventTrigger.None, true));
 
                     int i = uplinkConfig.RoundOverrides.FindIndex(o => o.RoundIndex == 0);
@@ -54,9 +59,13 @@ namespace ExtraObjectiveSetup.Patches.Uplink
 
                 if (sender.m_isWardenObjective) return true; // vanilla uplink
 
-                var globalIndex = TerminalInstanceManager.Current.GetGlobalZoneIndex(sender);
-                var instanceIndex = TerminalInstanceManager.Current.GetZoneInstanceIndex(sender);
+                if (!TerminalInstanceManager.Current.TryGetRegisteredKey(sender, out var globalIndex, out var instanceIndex))
+                {
+                    globalIndex = TerminalInstanceManager.Current.GetGlobalZoneIndex(sender);
+                    instanceIndex = TerminalInstanceManager.Current.GetZoneInstanceIndex(sender);
+                }
                 var uplinkConfig = UplinkObjectiveManager.Current.GetDefinition(globalIndex, instanceIndex);
+                if (uplinkConfig == null) return true;
 
                 sender.m_command.AddOutput(TerminalLineType.ProgressWait, string.Format(Text.Get(2056072887), sender.PublicName), 3f);
                 sender.m_command.AddOutput("");

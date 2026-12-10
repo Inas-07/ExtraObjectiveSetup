@@ -274,34 +274,51 @@ namespace ExtraObjectiveSetup.Objectives.TerminalUplink
             }
 
             var replicator = StateReplicator<UplinkState>.Create(replicatorID, new() { Status = UplinkStatus.Unfinished }, LifeTimeType.Session);
+            if (replicator == null)
+            {
+                EOSLogger.Error($"BuildUplink: StateReplicator.Create returned null for ID {replicatorID}!");
+                return;
+            }
+
             replicator.OnStateChanged += (oldState, newState, isRecall) =>
             {
-                if (oldState.Status == newState.Status) return;
-                EOSLogger.Log($"Uplink - OnStateChanged: {oldState.Status} -> {newState.Status}");
+                if (!isRecall && oldState.Status == newState.Status && oldState.CurrentRoundIndex == newState.CurrentRoundIndex) return;
+                EOSLogger.Log($"Uplink - OnStateChanged: {oldState.Status} (round {oldState.CurrentRoundIndex}) -> {newState.Status} (round {newState.CurrentRoundIndex}), isRecall={isRecall}");
+
+                var puzzle = uplinkTerminal.UplinkPuzzle;
+                if (puzzle == null || puzzle.m_rounds == null || puzzle.m_rounds.Count <= 0) return;
+
+                int maxRound = puzzle.m_rounds.Count - 1;
+                if (puzzle.CurrentRound != null)
+                {
+                    puzzle.CurrentRound.ShowGui = false;
+                }
+
                 switch (newState.Status)
                 {
                     case UplinkStatus.Unfinished:
-                        uplinkTerminal.UplinkPuzzle.CurrentRound.ShowGui = false;
-                        uplinkTerminal.UplinkPuzzle.Connected = false;
-                        uplinkTerminal.UplinkPuzzle.Solved = false;
-                        uplinkTerminal.UplinkPuzzle.m_roundIndex = 0;
+                        puzzle.Connected = false;
+                        puzzle.Solved = false;
+                        puzzle.m_roundIndex = 0;
+                        if (puzzle.CurrentRound != null) puzzle.CurrentRound.ShowGui = false;
                         if (isRecall)
                         {
-                            // the puzzle is regenerated on recall, so the index has to move with it
-                            SerialGeneratorManager.RerollCorrectIndex(uplinkTerminal.UplinkPuzzle, CheckpointManager.CheckpointUsage - oldState.RetryCount);
+                            // Deterministic per (terminal, checkpointUsage) so repeated recall callbacks
+                            // on clients always produce the exact same CorrectIndex as master.
+                            SerialGeneratorManager.RerollCorrectIndexDeterministic(puzzle, uplinkTerminal.m_serialNumber, CheckpointManager.CheckpointUsage);
                         }
                         break;
                     case UplinkStatus.InProgress:
-                        uplinkTerminal.UplinkPuzzle.CurrentRound.ShowGui = true;
-                        uplinkTerminal.UplinkPuzzle.Connected = true;
-                        uplinkTerminal.UplinkPuzzle.Solved = false;
-                        uplinkTerminal.UplinkPuzzle.m_roundIndex = newState.CurrentRoundIndex;
+                        puzzle.Connected = true;
+                        puzzle.Solved = false;
+                        puzzle.m_roundIndex = Math.Clamp(newState.CurrentRoundIndex, 0, maxRound);
+                        if (puzzle.CurrentRound != null) puzzle.CurrentRound.ShowGui = true;
                         break;
                     case UplinkStatus.Finished:
-                        uplinkTerminal.UplinkPuzzle.CurrentRound.ShowGui = false;
-                        uplinkTerminal.UplinkPuzzle.Connected = true;
-                        uplinkTerminal.UplinkPuzzle.Solved = true;
-                        uplinkTerminal.UplinkPuzzle.m_roundIndex = uplinkTerminal.UplinkPuzzle.m_rounds.Count - 1;
+                        puzzle.Connected = true;
+                        puzzle.Solved = true;
+                        puzzle.m_roundIndex = maxRound;
+                        if (puzzle.CurrentRound != null) puzzle.CurrentRound.ShowGui = false;
                         break;
                 }
             };

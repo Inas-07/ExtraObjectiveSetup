@@ -27,21 +27,24 @@ namespace ExtraObjectiveSetup.Patches.Uplink
                 return false;
             }
 
-            var globalIndex = TerminalInstanceManager.Current.GetGlobalZoneIndex(__instance.m_terminal);
-            var instanceIndex = TerminalInstanceManager.Current.GetZoneInstanceIndex(uplinkTerminal);
+            if (!TerminalInstanceManager.Current.TryGetRegisteredKey(uplinkTerminal, out var globalIndex, out var instanceIndex))
+            {
+                globalIndex = TerminalInstanceManager.Current.GetGlobalZoneIndex(uplinkTerminal);
+                instanceIndex = TerminalInstanceManager.Current.GetZoneInstanceIndex(uplinkTerminal);
+            }
             var uplinkConfig = UplinkObjectiveManager.Current.GetDefinition(globalIndex, instanceIndex);
+            if (uplinkConfig == null) return true;
 
             if (!uplinkConfig.UseUplinkAddress)
             {
                 param1 = __instance.m_terminal.UplinkPuzzle.TerminalUplinkIP;
             }
 
-            if (!uplinkConfig.UseUplinkAddress || param1 == __instance.m_terminal.UplinkPuzzle.TerminalUplinkIP)
+            if (!uplinkConfig.UseUplinkAddress || string.Equals(param1, __instance.m_terminal.UplinkPuzzle.TerminalUplinkIP, System.StringComparison.OrdinalIgnoreCase))
             {
                 __instance.m_terminal.TrySyncSetCommandRule(TERM_Command.TerminalUplinkConnect, TERM_CommandRule.OnlyOnce);
                 if (__instance.m_terminal.ChainedPuzzleForWardenObjective != null)
                 {
-                    __instance.m_terminal.ChainedPuzzleForWardenObjective.OnPuzzleSolved += new System.Action(() => __instance.StartTerminalUplinkSequence(param1));
                     __instance.AddOutput("");
                     __instance.AddOutput(Text.Get(3268596368));
                     __instance.AddOutput(Text.Get(3041541194));

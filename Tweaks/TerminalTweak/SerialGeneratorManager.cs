@@ -117,5 +117,18 @@ namespace ExtraObjectiveSetup.Tweaks.TerminalTweak
                 }
             }
         }
+
+        internal static void RerollCorrectIndexDeterministic(TerminalUplinkPuzzle uplinkPuzzle, int terminalSerialNumber, int checkpointUsage)
+        {
+            if (uplinkPuzzle?.m_rounds == null) return;
+            var rng = RandomUtil.CreateSessionRandom($"EOS_UplinkRecall_{terminalSerialNumber}_{checkpointUsage}");
+            foreach (var uplinkRound in uplinkPuzzle.m_rounds)
+            {
+                if (uplinkRound?.Codes != null && uplinkRound.Codes.Length > 0)
+                {
+                    uplinkRound.CorrectIndex = rng.Next(0, uplinkRound.Codes.Length);
+                }
+            }
+        }
     }
 }
