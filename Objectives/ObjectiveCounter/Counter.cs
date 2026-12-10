@@ -37,6 +37,26 @@ namespace ExtraObjectiveSetup.Objectives.ObjectiveCounter
 
         private int Clamp(long count) => (int)Math.Clamp(count, minBound, maxBound);
 
+        private int ApplyIncrement(long prev, long by)
+        {
+            long next = prev + by;
+            if (legacyCapping)
+            {
+                return (int)Math.Clamp(Math.Min(next, maxBound), int.MinValue, int.MaxValue);
+            }
+            return Clamp(next);
+        }
+
+        private int ApplyDecrement(long prev, long by)
+        {
+            long next = prev - by;
+            if (legacyCapping)
+            {
+                return (int)Math.Clamp(Math.Max(next, minBound), int.MinValue, int.MaxValue);
+            }
+            return Clamp(next);
+        }
+
         public Counter(ObjectiveCounterDefinition def)
         {
             Def = def;
@@ -68,7 +88,7 @@ namespace ExtraObjectiveSetup.Objectives.ObjectiveCounter
 
             // Only MinCount / MaxCount bound the starting count; pre-fork IsCapped never did,
             // so a legacy definition can start outside the OnReached range.
-            CurrentCount = Clamp(def.StartingCount);
+            CurrentCount = legacyCapping ? def.StartingCount : Clamp(def.StartingCount);
             EOSLogger.Debug($"Counter: '{def.WorldEventObjectFilter}' starting count: {def.StartingCount}, as clamped: {CurrentCount}, bounds: [{minBound}, {maxBound}], legacyCapping: {legacyCapping}");
 
             uint allottedID = EOSNetworking.AllotReplicatorID();
@@ -78,7 +98,14 @@ namespace ExtraObjectiveSetup.Objectives.ObjectiveCounter
                 return;
             }
             Replicator = StateReplicator<CounterStatus>.Create(allottedID, new() { count = CurrentCount }, LifeTimeType.Session);
-            Replicator!.OnStateChanged += OnStateChanged;
+            if (Replicator != null)
+            {
+                Replicator.OnStateChanged += OnStateChanged;
+            }
+            else
+            {
+                EOSLogger.Error($"Counter: failed to create StateReplicator for '{def.WorldEventObjectFilter}' (ID {allottedID})");
+            }
         }
 
         private void OnStateChanged(CounterStatus _, CounterStatus state, bool isRecall)
@@ -149,24 +176,28 @@ namespace ExtraObjectiveSetup.Objectives.ObjectiveCounter
         public void Increment(long by)
         {
             long prev = CurrentCount;
-            CurrentCount = Clamp(prev + by);
-            long num = CurrentCount != prev ? prev + 1 : CurrentCount;
-            ReachToRange(num, CurrentCount, true);
+            CurrentCount = ApplyIncrement(prev, by);
+            if (CurrentCount != prev)
+            {
+                ReachToRange(prev + 1, CurrentCount, true);
+            }
             Replicator?.SetStateUnsynced(new(CurrentCount, ExecuteOnce));
         }
 
         public void Decrement(long by)
         {
             long prev = CurrentCount;
-            CurrentCount = Clamp(prev - by);
-            long num = CurrentCount != prev ? prev - 1 : CurrentCount;
-            ReachToRange(CurrentCount, num, false);
+            CurrentCount = ApplyDecrement(prev, by);
+            if (CurrentCount != prev)
+            {
+                ReachToRange(CurrentCount, prev - 1, false);
+            }
             Replicator?.SetStateUnsynced(new(CurrentCount, ExecuteOnce));
         }
 
         public void Set(long num)
         {
-            CurrentCount = Clamp(num);
+            CurrentCount = legacyCapping ? (int)Math.Clamp(num, int.MinValue, int.MaxValue) : Clamp(num);
             ReachTo(CurrentCount);
             Replicator?.SetStateUnsynced(new(CurrentCount, ExecuteOnce));
         }
@@ -174,7 +205,7 @@ namespace ExtraObjectiveSetup.Objectives.ObjectiveCounter
         public void Jump(long num)
         {
             long prev = CurrentCount;
-            CurrentCount = Clamp(prev + num);
+            CurrentCount = legacyCapping ? (int)Math.Clamp(prev + num, int.MinValue, int.MaxValue) : Clamp(prev + num);
             ReachTo(CurrentCount);
             Replicator?.SetStateUnsynced(new(CurrentCount, ExecuteOnce));
         }

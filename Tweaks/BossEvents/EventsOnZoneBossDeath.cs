@@ -1,4 +1,5 @@
 ﻿using AmorLib.Networking.StateReplicators;
+using ExtraObjectiveSetup.Utils;
 using GameData;
 using InControl.NativeProfile;
 using System.Collections.Generic;
@@ -17,7 +18,7 @@ namespace ExtraObjectiveSetup.Tweaks.BossEvents
         public FiniteBDEState(FiniteBDEState other)
         {
             ApplyToHibernateCount = other.ApplyToHibernateCount;
-            ApplyToHibernateCount = other.ApplyToWaveCount;
+            ApplyToWaveCount = other.ApplyToWaveCount;
         }
 
         public FiniteBDEState(int ApplyToHibernateCount, int ApplyToWaveCount)
@@ -52,7 +53,14 @@ namespace ExtraObjectiveSetup.Tweaks.BossEvents
             }
 
             FiniteBDEStateReplicator = StateReplicator<FiniteBDEState>.Create(replicatorID, new() { ApplyToHibernateCount = ApplyToHibernateCount, ApplyToWaveCount = ApplyToWaveCount }, LifeTimeType.Session);
-            FiniteBDEStateReplicator.OnStateChanged += OnStateChanged;
+            if (FiniteBDEStateReplicator != null)
+            {
+                FiniteBDEStateReplicator.OnStateChanged += OnStateChanged;
+            }
+            else
+            {
+                EOSLogger.Error($"EventsOnZoneBossDeath: failed to create StateReplicator with ID {replicatorID}");
+            }
         }
 
         private void OnStateChanged(FiniteBDEState oldState, FiniteBDEState newState, bool isRecall)
@@ -62,7 +70,12 @@ namespace ExtraObjectiveSetup.Tweaks.BossEvents
 
         internal void Destroy()
         {
-            FiniteBDEStateReplicator = null;
+            if (FiniteBDEStateReplicator != null)
+            {
+                FiniteBDEStateReplicator.OnStateChanged -= OnStateChanged;
+                FiniteBDEStateReplicator.Unload();
+                FiniteBDEStateReplicator = null;
+            }
         }
 
         [JsonIgnore]

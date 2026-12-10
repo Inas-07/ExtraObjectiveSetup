@@ -16,7 +16,8 @@ namespace ExtraObjectiveSetup.Patches
         private static bool Pre_ES_ScoutScream_CommonUpdate(ES_ScoutScream __instance)
         {
             var enemyAgent = __instance.m_enemyAgent;
-            var spawnNode = enemyAgent.CourseNode;
+            var spawnNode = enemyAgent?.CourseNode;
+            if (spawnNode == null || spawnNode.m_dimension == null || spawnNode.m_zone == null || spawnNode.m_zone.Layer == null) return true;
 
             var def = ScoutScreamEventManager.Current.GetDefinition(spawnNode.m_dimension.DimensionIndex, spawnNode.LayerType, spawnNode.m_zone.LocalIndex);
             if (def == null) return true;

@@ -54,7 +54,7 @@ namespace ExtraObjectiveSetup.BaseClasses
                 if (u1.DimensionIndex != u2.DimensionIndex) return (int)u1.DimensionIndex < (int)u2.DimensionIndex ? -1 : 1;
                 if (u1.LayerType != u2.LayerType) return (int)u1.LayerType < (int)u2.LayerType ? -1 : 1;
                 if (u1.LocalIndex != u2.LocalIndex) return (int)u1.LocalIndex < (int)u2.LocalIndex ? -1 : 1;
-                if (u1.InstanceIndex != u2.InstanceIndex) return u1.InstanceIndex < u2.InstanceIndex ? -1 : -1;
+                if (u1.InstanceIndex != u2.InstanceIndex) return u1.InstanceIndex.CompareTo(u2.InstanceIndex);
                 return 0;
             });
         }

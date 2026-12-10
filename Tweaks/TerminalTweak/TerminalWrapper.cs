@@ -80,7 +80,7 @@ namespace ExtraObjectiveSetup.Tweaks.TerminalTweak
             if (expeditionTerminalDefinition == null)
                 return;
 
-            if (SNet.IsMaster && cmd == TERM_Command.ReadLog)
+            if (SNet.IsMaster && cmd == TERM_Command.ReadLog && lgTerminal.GetLocalLog(param) != null && lgTerminal.IsLogVisible(param))
                 ChangeState(param);
 
             if (cmd == TERM_Command.TryUnlockingTerminal)
@@ -117,7 +117,24 @@ namespace ExtraObjectiveSetup.Tweaks.TerminalTweak
                 ChangeStateUnsynced(newState.Enabled);
             }
 
-            if (expeditionTerminalDefinition == null || isRecall) return;
+            if (expeditionTerminalDefinition == null) return;
+
+            if (isRecall)
+            {
+                // Resume any log file read events that were still inside their 3s delay when the checkpoint was saved.
+                bool[] recalledBits = newState.Value;
+                for (int i = 0; i < logFileNames.Count; i++)
+                {
+                    bool isRead = i < recalledBits.Length && recalledBits[i];
+                    if (!isRead || newState.IsLogCompleted(i)) continue;
+
+                    if (logFileEvents.TryGetValue(logFileNames[i], out var pendingEvents))
+                    {
+                        ExecuteLogReadEvents(i, pendingEvents, 3f);
+                    }
+                }
+                return;
+            }
 
             if (!oldState.Approached && newState.Approached)
             {
@@ -134,9 +151,46 @@ namespace ExtraObjectiveSetup.Tweaks.TerminalTweak
 
                 if (logFileEvents.TryGetValue(logFileNames[i], out var events))
                 {
-                    ExecuteEvents(events, 3f); // wait for the logfile output to finish
+                    ExecuteLogReadEvents(i, events, 3f); // wait for the logfile output to finish
                 }
             }
+        }
+
+        private void ExecuteLogReadEvents(int logIndex, List<WardenObjectiveEventData> events, float delay)
+        {
+            if (events == null || events.Count == 0)
+            {
+                MarkLogCompleted(logIndex);
+                return;
+            }
+
+            var coroutine = CoroutineManager.StartCoroutine(DelayedLogReadEvents(logIndex, events, delay).WrapToIl2Cpp());
+            WorldEventManager.m_worldEventEventCoroutines.Add(coroutine);
+        }
+
+        private void MarkLogCompleted(int logIndex)
+        {
+            if (SNet.IsMaster && stateReplicator != null && stateReplicator.IsValid && !stateReplicator.State.IsLogCompleted(logIndex))
+            {
+                stateReplicator.SetState(stateReplicator.State.WithLogCompleted(logIndex));
+            }
+        }
+
+        private IEnumerator DelayedLogReadEvents(int logIndex, List<WardenObjectiveEventData> events, float delay)
+        {
+            int reloadCount = CheckpointManager.CheckpointUsage;
+            yield return new UnityEngine.WaitForSeconds(delay);
+
+            if (GameStateManager.CurrentStateName < eGameStateName.Generating
+                || GameStateManager.CurrentStateName > eGameStateName.InLevel
+                || reloadCount < CheckpointManager.CheckpointUsage)
+            {
+                EOSLogger.Warning("TerminalWrapper.DelayedLogReadEvents aborted due to checkpoint reload or leaving level");
+                yield break;
+            }
+
+            MarkLogCompleted(logIndex);
+            WardenObjectiveManager.CheckAndExecuteEventsOnTrigger(events.ToIl2Cpp(), eWardenObjectiveEventTrigger.None, true);
         }
 
         private void ExecuteEvents(List<WardenObjectiveEventData> events, float delay)
@@ -149,12 +203,23 @@ namespace ExtraObjectiveSetup.Tweaks.TerminalTweak
                 return;
             }
 
-            CoroutineManager.StartCoroutine(DelayedEvents(events, delay).WrapToIl2Cpp());
+            var coroutine = CoroutineManager.StartCoroutine(DelayedEvents(events, delay).WrapToIl2Cpp());
+            WorldEventManager.m_worldEventEventCoroutines.Add(coroutine);
         }
 
         private static IEnumerator DelayedEvents(List<WardenObjectiveEventData> events, float delay)
         {
+            int reloadCount = CheckpointManager.CheckpointUsage;
             yield return new UnityEngine.WaitForSeconds(delay);
+
+            if (GameStateManager.CurrentStateName < eGameStateName.Generating
+                || GameStateManager.CurrentStateName > eGameStateName.InLevel
+                || reloadCount < CheckpointManager.CheckpointUsage)
+            {
+                EOSLogger.Warning("TerminalWrapper.DelayedEvents aborted due to checkpoint reload or leaving level");
+                yield break;
+            }
+
             WardenObjectiveManager.CheckAndExecuteEventsOnTrigger(events.ToIl2Cpp(), eWardenObjectiveEventTrigger.None, true);
         }
 
@@ -169,18 +234,32 @@ namespace ExtraObjectiveSetup.Tweaks.TerminalTweak
                 if (string.IsNullOrWhiteSpace(logFile.FileName)) continue;
 
                 string fileName = logFile.FileName.ToUpperInvariant();
+                if (!logFileEvents.ContainsKey(fileName))
+                {
+                    if (logFileNames.Count >= 32)
+                    {
+                        EOSLogger.Error($"TerminalWrapper: {lgTerminal.ItemKey} exceeds 32 logFile event slots; ignoring '{fileName}' to preserve existing slots.");
+                        continue;
+                    }
+                    logFileNames.Add(fileName);
+                }
                 logFileEvents[fileName] = logFile.EventsOnFileRead;
-                logFileNames.Add(fileName);
             }
         }
 
         public static TerminalWrapper Instantiate(LG_ComputerTerminal lgTerminal, uint replicatorID)
         {
             if (lgTerminal == null || replicatorID == EOSNetworking.INVALID_ID) return null;
-            var t = new TerminalWrapper();
+            var replicator = StateReplicator<TerminalState>.Create(replicatorID, new() { Enabled = true }, LifeTimeType.Session);
+            if (replicator == null)
+            {
+                EOSLogger.Error($"TerminalWrapper.Instantiate: failed to create StateReplicator for {lgTerminal.ItemKey} (ID {replicatorID})");
+                return null;
+            }
 
+            var t = new TerminalWrapper();
             t.lgTerminal = lgTerminal;
-            t.stateReplicator = StateReplicator<TerminalState>.Create(replicatorID, new() { Enabled = true }, LifeTimeType.Session);
+            t.stateReplicator = replicator;
             t.stateReplicator.OnStateChanged += t.OnStateChanged;
             t.SetupExpeditionDefinition();
 

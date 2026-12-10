@@ -16,10 +16,11 @@ namespace ExtraObjectiveSetup.Patches.Expedition
 
             foreach (var gearSlot in ExpeditionGearManager.Current.GearSlots)
             {
+                gearSlot.loadedGears.Clear();
                 foreach (GearIDRange gearIDRange in __instance.m_gearPerSlot[(int)gearSlot.inventorySlot])
                 {
                     uint playerOfflineDBPID = ExpeditionGearManager.GetOfflineGearPID(gearIDRange);
-                    gearSlot.loadedGears.Add(playerOfflineDBPID, gearIDRange);
+                    gearSlot.loadedGears[playerOfflineDBPID] = gearIDRange;
                 }
             }
         }

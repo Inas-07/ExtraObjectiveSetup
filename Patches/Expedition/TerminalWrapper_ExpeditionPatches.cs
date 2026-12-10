@@ -28,7 +28,7 @@ namespace ExtraObjectiveSetup.Patches.Expedition
         private static void Pre_ReceiveCommand(LG_ComputerTerminalCommandInterpreter __instance, TERM_Command cmd, string param1)
         {
             var wrapper = TerminalInstanceManager.Current.GetTerminalWrapper(__instance.m_terminal);
-            wrapper?.ReceiveCommand(cmd, param1.ToUpperInvariant());
+            wrapper?.ReceiveCommand(cmd, param1?.ToUpperInvariant() ?? string.Empty);
         }
     }
 }

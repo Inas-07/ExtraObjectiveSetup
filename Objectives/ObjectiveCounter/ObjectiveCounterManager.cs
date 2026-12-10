@@ -49,7 +49,7 @@ namespace ExtraObjectiveSetup.Objectives.ObjectiveCounter
             }
             else
             {
-                counter.Decrement(-by);
+                counter.Decrement(-(long)by);
             }
         }
 

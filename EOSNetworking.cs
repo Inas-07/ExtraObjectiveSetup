@@ -70,6 +70,8 @@ namespace ExtraObjectiveSetup
             currentForeverID = FOREVER_REPLICATOR_ID_START;
         }
 
+        internal static void Init() { }
+
         static EOSNetworking()
         {
             LevelAPI.OnBuildStart += Clear;

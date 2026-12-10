@@ -38,6 +38,7 @@ namespace ExtraObjectiveSetup
         /// </summary>
         private void SetupManagers()
         {
+            EOSNetworking.Init();
             LocalPlayer.Init();
             BatchBuildManager.Current.Init();
             Tweaks.TerminalTweak.SerialGeneratorManager.Init();

@@ -13,11 +13,13 @@ namespace ExtraObjectiveSetup.Tweaks.TerminalTweak
         public bool Approached = false;
 
         private int _data;
+        private int _completedData;
         private byte _length;
 
         public TerminalState()
         {
             _data = 0;
+            _completedData = 0;
             _length = 0;
         }
 
@@ -30,7 +32,18 @@ namespace ExtraObjectiveSetup.Tweaks.TerminalTweak
             Enabled = o.Enabled;
             Approached = o.Approached;
             _data = o._data;
+            _completedData = o._completedData;
             _length = o._length;
+        }
+
+        public bool IsLogCompleted(int index) => index >= 0 && index < 32 && (_completedData & (1 << index)) != 0;
+
+        public TerminalState WithLogCompleted(int index)
+        {
+            if (index < 0 || index >= 32) return this;
+            var copy = this;
+            copy._completedData |= 1 << index;
+            return copy;
         }
 
         /// <summary>

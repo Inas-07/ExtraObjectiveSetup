@@ -1,4 +1,5 @@
-﻿using ExtraObjectiveSetup.BaseClasses;
+﻿using AmorLib.Networking;
+using ExtraObjectiveSetup.BaseClasses;
 using GameData;
 using System.Collections.Concurrent;
 using LevelGeneration;
@@ -8,9 +9,33 @@ using SNetwork;
 
 namespace ExtraObjectiveSetup.Tweaks.BossEvents
 {
+    internal struct BossDeathEventPacket
+    {
+        public eDimensionIndex DimensionIndex;
+        public LG_LayerType LayerType;
+        public eLocalZoneIndex LocalIndex;
+    }
+
+    internal sealed class BossDeathEventSync : SyncedEvent<BossDeathEventPacket>
+    {
+        public override string GUID => "EOS-BossDeathEvent";
+
+        protected override void Receive(BossDeathEventPacket packet)
+        {
+            BossDeathEventManager.Current.ExecuteZoneBossDeathEvents(packet.DimensionIndex, packet.LayerType, packet.LocalIndex);
+        }
+
+        protected override void ReceiveLocal(BossDeathEventPacket packet)
+        {
+            Receive(packet);
+        }
+    }
+
     internal class BossDeathEventManager : ZoneDefinitionManager<EventsOnZoneBossDeath>
     {
         public static BossDeathEventManager Current = new();
+
+        private static readonly BossDeathEventSync EventSync = new();
 
         public enum Mode { HIBERNATE, WAVE }
 
@@ -33,6 +58,32 @@ namespace ExtraObjectiveSetup.Tweaks.BossEvents
         //        default: EOSLogger.Error($"BossDeathEventManager.RegisterInLevelBDEventsExecution: unimplemented mode: {mode}"); break;
         //    }
         //}
+
+        internal void HandleBossDeathOnMaster(EventsOnZoneBossDeath def, Mode mode)
+        {
+            if (!SNet.IsMaster || def == null) return;
+
+            if (!TryConsumeBDEventsExecutionTimes(def, mode))
+            {
+                EOSLogger.Debug($"EventsOnBossDeath: execution times depleted for {def.GlobalZoneIndexTuple()}, {mode}");
+                return;
+            }
+
+            EventSync.Send(new BossDeathEventPacket
+            {
+                DimensionIndex = def.DimensionIndex,
+                LayerType = def.LayerType,
+                LocalIndex = def.LocalIndex
+            }, null, SNet_ChannelType.GameOrderCritical);
+        }
+
+        internal void ExecuteZoneBossDeathEvents(eDimensionIndex dimensionIndex, LG_LayerType layer, eLocalZoneIndex localIndex)
+        {
+            if (!LevelBDEs.TryGetValue((dimensionIndex, layer, localIndex), out var bde) || bde?.EventsOnBossDeath == null)
+                return;
+
+            bde.EventsOnBossDeath.ForEach(e => WardenObjectiveManager.CheckAndExecuteEventsOnTrigger(e, eWardenObjectiveEventTrigger.None, true));
+        }
 
         public bool TryConsumeBDEventsExecutionTimes(EventsOnZoneBossDeath def, Mode mode) => TryConsumeBDEventsExecutionTimes(def.DimensionIndex, def.LayerType, def.LocalIndex, mode);
 
@@ -117,7 +168,7 @@ namespace ExtraObjectiveSetup.Tweaks.BossEvents
 
         static BossDeathEventManager()
         {
-
+            if (!EventSync.IsSetup) EventSync.Setup();
         }
     }
 }
